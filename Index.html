@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Learn & Rewards Player</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script src="https://www.youtube.com/iframe_api"></script>
+    <style>
+      /* Base */
+      body {
+        font-family: Arial, sans-serif;
+        margin: 0;
+        padding: 10px;
+        background: #f3f4f6;
+        color: #222;
+      }
+
+      .container {
+        max-width: 600px;
+        margin: auto;
+        background: #fff;
+        padding: 15px;
+        border-radius: 12px;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+      }
+
+      h2 {
+        text-align: center;
+        color: #007bff;
+        font-size: 1.4rem;
+      }
+
+      label {
+        display: block;
+        margin-bottom: 5px;
+        font-weight: bold;
+      }
+
+      input {
+        width: 100%;
+        padding: 10px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        font-size: 1rem;
+        margin-bottom: 10px;
+        box-sizing: border-box;
+      }
+
+      button {
+        width: 100%;
+        padding: 10px;
+        border: none;
+        background: #007bff;
+        color: white;
+        font-size: 1rem;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+
+      button:disabled {
+        background: #aaa;
+      }
+
+      .info {
+        text-align: center;
+        margin: 10px 0;
+        font-size: 0.95rem;
+      }
+
+      /* Video container with fixed aspect ratio */
+      #playerContainer {
+        position: relative;
+        width: 100%;
+        margin-top: 15px;
+        display: none;
+      }
+
+      #player {
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        background: #000;
+        border-radius: 8px;
+      }
+
+      #tapOverlay {
+        display: none;
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0, 0, 0, 0.6);
+        color: white;
+        font-size: 18px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      #msg, #errorMsg {
+        text-align: center;
+        margin-top: 10px;
+        font-weight: bold;
+      }
+
+      #msg { color: green; }
+      #errorMsg { color: red; }
+
+      #balanceDisplay {
+        user-select: none;
+        pointer-events: none;
+        cursor: default;
+      }
+
+    </style>
+  </head>
+
+  <body>
+    <div class="container">
+      <h2>🎬 Learn & Earn</h2>
+
+      <label for="mobileInput">Mobile Number</label>
+      <input id="mobileInput" type="text" placeholder="Enter your number" />
+      <button id="startBtn">Start</button>
+
+      <div class="info">
+        Wallet Balance: <span id="balanceDisplay">-</span>
+      </div>
+
+      <div id="playerContainer">
+        <div id="player"></div>
+        <div id="tapOverlay">🔊 Tap to play with sound</div>
+
+        <div class="info">
+          Now Playing: <span id="idxDisplay">-</span> / <span id="totalDisplay">-</span>
+        </div>
+        <div id="msg"></div>
+        <div id="errorMsg"></div>
+      </div>
+    </div>
+
+    <script>
+      let mobile = "", videos = [], currentIndex = 0;
+      let player = null, allowedProgress = 0, checkIntervalId = null, apiReady = false;
+
+      function onYouTubeIframeAPIReady() {
+        apiReady = true;
+      }
+
+      document.getElementById("startBtn").addEventListener("click", () => {
+        const m = document.getElementById("mobileInput").value.trim();
+        if (!m) return alert("Enter your mobile number");
+        mobile = m;
+        document.getElementById("msg").innerText = "Starting session...";
+        google.script.run.withSuccessHandler(startResponse).startSession(mobile);
+      });
+
+      function startResponse(resp) {
+        if (!resp.success) return alert("Error: " + resp.error);
+        videos = resp.videos || [];
+        if (!videos.length) {
+          document.getElementById("errorMsg").innerText = "No videos found.";
+          return;
+        }
+
+        currentIndex = resp.currentIndex || 0;
+        document.getElementById("balanceDisplay").innerText = resp.balance;
+        document.getElementById("mobileInput").disabled = true;
+        document.getElementById("startBtn").disabled = true;
+        document.getElementById("playerContainer").style.display = "block";
+        document.getElementById("totalDisplay").innerText = videos.length;
+
+        const waitAPI = setInterval(() => {
+          if (apiReady) {
+            clearInterval(waitAPI);
+            loadVideo();
+          }
+        }, 300);
+      }
+
+      function loadVideo() {
+        const vid = videos[currentIndex];
+        if (!vid) {
+          document.getElementById("errorMsg").innerText = "Invalid video.";
+          return;
+        }
+
+        document.getElementById("idxDisplay").innerText = currentIndex + 1;
+        document.getElementById("msg").innerText = "Loading video...";
+        document.getElementById("errorMsg").innerText = "";
+
+        if (player && player.destroy) player.destroy();
+
+        player = new YT.Player("player", {
+          videoId: vid,
+          host: "https://www.youtube-nocookie.com",
+          playerVars: {
+            autoplay: 1,
+            controls: 0,
+            disablekb: 1,
+            modestbranding: 1,
+            rel: 0,
+            fs: 0,
+            playsinline: 1
+          },
+          events: {
+            onReady: onPlayerReady,
+            onStateChange: onPlayerStateChange,
+            onError: onPlayerError
+          }
+        });
+      }
+
+      function onPlayerReady(e) {
+        const overlay = document.getElementById("tapOverlay");
+        e.target.mute(); // start muted for autoplay policy
+
+        const playAttempt = e.target.playVideo();
+        if (playAttempt && playAttempt.catch) {
+          playAttempt.catch(() => {
+            overlay.style.display = "flex";
+            overlay.onclick = () => {
+              overlay.innerText = "⏳ Loading with sound...";
+              e.target.playVideo();
+              e.target.unMute();
+              e.target.setVolume(100);
+              setTimeout(() => overlay.style.display = "none", 800);
+            };
+          });
+        } else {
+          // If autoplay succeeds (desktop case)
+          e.target.unMute();
+          e.target.setVolume(100);
+        }
+
+        startProgressChecker();
+        document.getElementById("msg").innerText = "Watching...";
+      }
+
+      function onPlayerError() {
+        document.getElementById("errorMsg").innerText = "Video error. Skipping...";
+        setTimeout(loadNextVideo, 2000);
+      }
+
+      function onPlayerStateChange(e) {
+        if (e.data === YT.PlayerState.ENDED) {
+          document.getElementById("msg").innerText = "✅ Video completed! Updating credits...";
+          google.script.run.withSuccessHandler(res => {
+            if (!res.success) {
+              document.getElementById("errorMsg").innerText = res.error || "Reward update failed.";
+              return;
+            }
+            document.getElementById("balanceDisplay").innerText = res.balance;
+            currentIndex = res.nextIndex || 0;
+            setTimeout(loadNextVideo, 1500);
+          }).recordWatch(mobile, currentIndex);
+        }
+      }
+
+      function startProgressChecker() {
+        if (checkIntervalId) clearInterval(checkIntervalId);
+        allowedProgress = 0;
+        checkIntervalId = setInterval(() => {
+          if (!player || !player.getCurrentTime) return;
+          const t = player.getCurrentTime();
+          if (t > allowedProgress + 2) player.seekTo(allowedProgress, true);
+          else allowedProgress = Math.max(allowedProgress, t);
+        }, 800);
+      }
+
+      function loadNextVideo() {
+        if (!videos.length) return;
+        loadVideo();
+      }
+    </script>
+  </body>
+</html>
